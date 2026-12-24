@@ -100,7 +100,6 @@ details.more .field{margin-top:12px}
 .ch{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;padding:1.6mm 3mm;background:#eef1f4;border-bottom:1px solid #9aa3ab;font-size:9.5pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .ch .nm{font-size:11.5pt;font-weight:700}
 .ch .meta{color:#39424a}
-.ch .flag{color:#c2410c;font-weight:700;white-space:nowrap}
 .ch .chk{white-space:nowrap;color:#39424a}
 .tx{padding:2.4mm 3.2mm 2.8mm;font-size:var(--fs,10.5pt);line-height:1.75;text-align:justify;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-wrap}
 .tx.none{color:#b91c1c;font-style:italic}
@@ -305,17 +304,24 @@ function parseSheet(rows){
   const title=[];
   for(const r of rows.slice(0,hi))for(const c of r){const v=clean(c);if(v&&!title.includes(v))title.push(v)}
   const out=[];let cur=null,lastGrade='',lastCls='';
+  // 나눠진 글 잇기: 낱말 중간에서 잘렸으면 그대로, 문장이 끝난 자리면 줄을 바꿔 붙임
+  const glue=(a,b)=>a+(/[.!?]$/.test(a)&&/^\S/.test(b)?'\n':'')+b;
+  // 나이스가 긴 글을 같은 번호·이름의 여러 줄로 나눠 내보낸 경우인지 (다른 과목·영역이거나 이수시간이 따로 있으면 아님)
+  const same=(a,b)=>!b||a===b;
+  const isMore=n=>cur&&n.no&&cur.name===n.name&&cur.no===n.no&&same(cur.cls,n.cls)&&same(cur.grade,n.grade)&&same(cur.dept,n.dept)
+    &&!(n.hrs&&C.hrs>=0)&&n.extra.every(e=>cur.extra.some(c=>c[0]===e[0]&&c[1]===e[1]));
   for(const r of rows.slice(hi+1)){
     const g=k=>C[k]>=0?clean(r[C[k]]):'';
     if(g('name').replace(/\s/g,'')==='성명')continue; // 반복 머리글
     const name=g('name'),txt=C.text>=0?String(r[C.text]??'').replace(/\u00a0/g,' '):'';
     if(name){
-      cur={grade:g('grade'),dept:g('dept'),cls:g('cls'),no:g('no'),name,hrs:g('hrs'),text:txt,
+      const n={grade:g('grade'),dept:g('dept'),cls:g('cls'),no:g('no'),name,hrs:g('hrs'),text:txt,
         extra:extra.map(i=>[head[i],clean(r[i])]).filter(e=>e[1]),idx:out.length};
-      out.push(cur);
+      if(isMore(n)){cur.text=glue(cur.text,txt);continue}
+      cur=n;out.push(cur);
     }else if(cur&&(txt.trim()||g('cls')||g('grade'))){
       // 쪽 경계에서 잘린 이어지는 줄: 앞 학생 글에 붙임
-      cur.text+=txt;
+      cur.text=glue(cur.text,txt);
       if(!cur.cls&&g('cls'))cur.cls=g('cls');
       if(!cur.grade&&g('grade'))cur.grade=g('grade');
     }
@@ -564,17 +570,12 @@ function render(){
   const k=s=>[num(s.grade)||0,num(s.cls)||0,num(s.no)||0];
   if(sort==='cls')list.sort((a,b)=>{const x=k(a),y=k(b);return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]});
   if(sort==='name')list.sort((a,b)=>a.name.localeCompare(b.name,'ko'));
-  const hrsList=DOC.students.map(s=>num(s.hrs)).filter(n=>!isNaN(n));
-  const maxH=hrsList.length?Math.max(...hrsList):0;
   const doc=DOC.title.filter(t=>!/^\d{4}[.\-]\d{1,2}[.\-]\d{1,2}\.?$/.test(t));
   const head='<div class="dochead"><span><b>'+esc(doc.slice(0,2).join(' · ')||DOC.file)+'</b></span><span>'+esc(doc.slice(2).join(' · '))+(doc.length>2?' · ':'')+list.length+'명</span></div>';
   paper.innerHTML=head+list.map(s=>{
-    const h=num(s.hrs);
-    const low=!isNaN(h)&&maxH&&h<maxH;
     const meta=[s.grade&&s.grade+'학년',s.dept,s.cls&&s.cls+'반',s.no&&s.no+'번'].filter(Boolean).join(' ');
     return '<section class="card'+(solo?' solo':'')+'"><div class="main"><div class="ch">'
       +'<span class="meta">'+esc(meta)+'</span><span class="nm">'+esc(s.name)+'</span>'
-      +(s.hrs?'<span class="meta'+(low?' flag':'')+'">이수 '+esc(s.hrs)+'시간</span>':'')
       +s.extra.map(e=>'<span class="meta">'+esc(e[0])+': '+esc(e[1])+'</span>').join('')
       +'<span class="chk" style="margin-left:auto">검토 □</span></div>'
       +'<div class="tx'+(s.text?'':' none')+'">'+(s.text?esc(s.text):'입력된 내용 없음')+'</div></div>'
@@ -583,12 +584,11 @@ function render(){
   // 쪽마다 위에 문서 이름, 아래에 쪽 번호
   const top=(doc.slice(0,2).join(' · ')||DOC.file).replace(/["\\]/g,'');
   $('pagestyle').textContent='@page{@top-left{content:"'+top+'";font-size:8.5pt;color:#666}@bottom-center{content:counter(page) " / " counter(pages);font-size:8.5pt;color:#666}}';
-  const all=DOC.students, empty=all.filter(s=>!s.text), lows=all.filter(s=>{const h=num(s.hrs);return !isNaN(h)&&maxH&&h<maxH});
+  const all=DOC.students, empty=all.filter(s=>!s.text);
   const names=a=>a.map(s=>esc(s.name)).join(', ');
   $('notice').innerHTML=
     (empty.length?'<div class="alert b"><b>내용이 비어 있는 학생 '+empty.length+'명</b><span>'+names(empty)+'</span></div>':'')
-    +(lows.length?'<div class="alert w"><b>이수시간이 다른 학생보다 적은 학생 '+lows.length+'명</b><span>'+names(lows)+'</span></div>':'')
-    +(!empty.length&&!lows.length?'<div class="alert ok"><b>빠진 학생 없이 모두 입력되어 있어요.</b></div>':'');
+    +(!empty.length?'<div class="alert ok"><b>빠진 학생 없이 모두 입력되어 있어요.</b></div>':'');
 }
 
 /* ---------- 조작 ---------- */
