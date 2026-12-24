@@ -282,6 +282,8 @@ const TEXTKEYS=['특기사항','세부능력및특기사항','세부능력','내
 function findCol(head,keys){for(const k of keys){const i=head.findIndex(h=>h.replace(/\s/g,'')===k);if(i>=0)return i}
   for(const k of keys){const i=head.findIndex(h=>h.replace(/\s/g,'').includes(k));if(i>=0)return i}return -1}
 
+const isHope=t=>/^(진로)?희망분야$/.test(clean(t).replace(/[\s:：]/g,''));
+
 function parseSheet(rows){
   const hi=rows.findIndex(r=>r.some(c=>clean(c).replace(/\s/g,'')==='성명'));
   if(hi<0)return null;
@@ -313,7 +315,8 @@ function parseSheet(rows){
   for(const r of rows.slice(hi+1)){
     const g=k=>C[k]>=0?clean(r[C[k]]):'';
     if(g('name').replace(/\s/g,'')==='성명')continue; // 반복 머리글
-    const name=g('name'),txt=C.text>=0?String(r[C.text]??'').replace(/\u00a0/g,' '):'';
+    const name=g('name');let txt=C.text>=0?String(r[C.text]??'').replace(/\u00a0/g,' '):'';
+    if(isHope(txt))txt=''; // 진로활동 파일의 '희망분야' 칸은 빼기
     if(name){
       const n={grade:g('grade'),dept:g('dept'),cls:g('cls'),no:g('no'),name,hrs:g('hrs'),text:txt,
         extra:extra.map(i=>[head[i],clean(r[i])]).filter(e=>e[1]),idx:out.length};
@@ -436,6 +439,8 @@ async function pdfRows(buf){
       const arr=parts[c];
       let s='';arr.forEach((it,k)=>{if(k&&it.x-arr[k-1].r>it.h*.2&&!/\s$/.test(s))s+=' ';s+=it.s});
       const o={p:L.p,y:L.y,x:arr[0].x,r:arr[arr.length-1].r,h:arr[0].h,s};
+      // '희망분야 간호사'처럼 따로 놓인 짧은 줄은 빼기 (문장 속 낱말은 그대로 둠)
+      if(+c===ti&&/^\s*(진로\s*)?희망\s?분야(\s|$)/.test(s)&&s.trim().length<=40&&!/[.,]\s*$/.test(s))continue;
       if(+c===ti)txtLines.push(o);else cells.push({...o,c:+c});
     }
   }
